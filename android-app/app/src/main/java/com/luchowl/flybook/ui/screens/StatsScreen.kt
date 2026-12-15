@@ -268,6 +268,7 @@ fun StatsScreen(vm: FlybookViewModel = viewModel()) {
             onBack = { flightDetail = null },
             onDelete = {
                 vm.deleteFlight(f.id)
+                detail = detail?.let { (title, list) -> title to list.filterNot { it.id == f.id } }
                 flightDetail = null
             },
         )

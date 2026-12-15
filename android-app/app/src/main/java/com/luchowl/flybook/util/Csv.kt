@@ -11,7 +11,7 @@ object Csv {
 
     fun serialize(flights: List<Flight>): String {
         val sb = StringBuilder()
-        sb.appendLine("Flight Date,Flight Number,Airline,From,To,Aircraft,Seat,Class,Notes,Distance,Registration,Dep Time,Arr Time")
+        sb.appendLine("Flight Date,Flight Number,Airline,From,To,Aircraft,Seat,Class,Notes,Distance,Registration,Dep Time,Arr Time,Delay (min),Booking Reference,Booking Platform")
         for (f in flights) {
             val row = listOf(
                 Format.iso(f.flightDate),
@@ -27,6 +27,9 @@ object Csv {
                 f.registration,
                 hhmm(f.depHour, f.depMinute),
                 hhmm(f.arrHour, f.arrMinute),
+                f.delayMinutes?.toString() ?: "",
+                f.bookingReference,
+                f.bookingPlatform,
             )
             sb.appendLine(row.joinToString(",") { field(it) })
         }
@@ -37,7 +40,7 @@ object Csv {
         if (hour < 0) "" else "%02d:%02d".format(hour, minute)
 
     private fun field(value: String): String {
-        if (value.contains(',') || value.contains('"') || value.contains('\n')) {
+        if (value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r')) {
             return "\"" + value.replace("\"", "\"\"") + "\""
         }
         return value
@@ -101,6 +104,9 @@ object Csv {
             sb.append(",\"seatNumber\":\"").append(esc(f.seatNumber)).append("\"")
             sb.append(",\"cabinClass\":\"").append(esc(f.cabinClass)).append("\"")
             sb.append(",\"notes\":\"").append(esc(f.notes)).append("\"")
+            sb.append(",\"delayMinutes\":").append(f.delayMinutes?.toString() ?: "null")
+            sb.append(",\"bookingReference\":\"").append(esc(f.bookingReference)).append("\"")
+            sb.append(",\"bookingPlatform\":\"").append(esc(f.bookingPlatform)).append("\"")
             sb.append(",\"distance\":").append(f.distance)
             sb.append("}")
             if (index < flights.size - 1) sb.append(",")
@@ -110,10 +116,18 @@ object Csv {
         return sb.toString()
     }
 
-    private fun esc(s: String): String = s
-        .replace("\\", "\\\\")
-        .replace("\"", "\\\"")
-        .replace("\n", "\\n")
+    private fun esc(s: String): String = buildString {
+        for (c in s) {
+            when (c) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (c < ' ') append("\\u%04x".format(c.code)) else append(c)
+            }
+        }
+    }
 
     /**
      * Exports the serialized CSV to a file and returns the File.
@@ -222,6 +236,10 @@ object Csv {
         "arr time" to "arrTime",
         "arrival time" to "arrTime",
         "time in" to "arrTime",
+        "delay (min)" to "delay",
+        "delay" to "delay",
+        "booking reference" to "bookingReference",
+        "booking platform" to "bookingPlatform",
     )
 
     /**
@@ -247,6 +265,9 @@ object Csv {
         var colDepTime = -1
         var colArrTime = -1
         var colRegistration = -1
+        var colDelay = -1
+        var colBookingReference = -1
+        var colBookingPlatform = -1
 
         // Detect header row
         if (rows[0].any { HEADER_ALIASES.containsKey(it.trim().lowercase()) }) {
@@ -269,6 +290,9 @@ object Csv {
             colDepTime = col("depTime")
             colArrTime = col("arrTime")
             colRegistration = col("registration")
+            colDelay = col("delay")
+            colBookingReference = col("bookingReference")
+            colBookingPlatform = col("bookingPlatform")
         }
 
         val out = mutableListOf<Flight>()
@@ -301,6 +325,9 @@ object Csv {
                 seatNumber = get(colSeat),
                 cabinClass = get(colClass),
                 notes = get(colNotes),
+                delayMinutes = get(colDelay).toIntOrNull(),
+                bookingReference = get(colBookingReference),
+                bookingPlatform = get(colBookingPlatform),
                 distance = get(colDistance).toDoubleOrNull() ?: 0.0,
                 durationMinutes = durationMinutes,
                 depHour = depTime?.first ?: -1,

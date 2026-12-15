@@ -10,11 +10,125 @@ import com.luchowl.flybook.ui.screens.rankedSuggestions
 import com.luchowl.flybook.util.Csv
 import com.luchowl.flybook.util.Format
 import com.luchowl.flybook.util.Stats
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CsvEnricherTest {
+
+    @Test
+    fun berlinBrandenburg_isAvailableByBothCodesAndSupportsEnrichment() {
+        val asset = listOf("src/main/assets/airports.json", "app/src/main/assets/airports.json")
+            .map(::File).first { it.exists() }
+        val airports = ReferenceData.parseAirports(asset.readText())
+        val ber = airports.getValue("BER")
+        assertEquals(ber, airports["EDDB"])
+        assertEquals("SXF", airports["SXF"]?.iata)
+        assertEquals("Berlin Brandenburg Airport", ber.name)
+        assertEquals("Berlin", ber.city)
+        assertEquals("Germany", ber.country)
+        assertEquals(52.361738, ber.lat, 0.000001)
+        assertEquals(13.502341, ber.lon, 0.000001)
+        assertEquals("Europe/Berlin", ber.tz)
+
+        val jfk = Airport("JFK", "KJFK", "JFK", "New York", "USA", 40.6413, -73.7781, "America/New_York")
+        val ref = ReferenceData(airports + ("JFK" to jfk), emptyMap(), emptyMap())
+        val flight = Enricher.enrich(
+            Flight(
+                id = "1", flightDate = Format.parseIso("2026-03-14")!!,
+                departureIata = "BER", arrivalIata = "JFK",
+                depHour = 13, depMinute = 35, arrHour = 15, arrMinute = 50,
+            ),
+            ref,
+        )
+        assertEquals("EDDB", flight.departureIcao)
+        assertEquals(435, flight.durationMinutes)
+        assertTrue(flight.distance in 6000.0..7000.0)
+        val route = Stats.mapRoutes(listOf(flight), ref).single()
+        assertEquals(ber.lat, route.depLat, 0.000001)
+        assertEquals(ber.lon, route.depLon, 0.000001)
+    }
+
+    @Test
+    fun arrivalDelay_describesEarlyLateAndOnTime() {
+        assertEquals("12 min late", Format.arrivalDelay(12))
+        assertEquals("12 min early", Format.arrivalDelay(-12))
+        assertEquals("On time", Format.arrivalDelay(0))
+        assertEquals("2147483648 min early", Format.arrivalDelay(Int.MIN_VALUE))
+    }
+
+    @Test
+    fun bookingFields_roundTripThroughCsvAndJson() {
+        val original = Flight(
+            id = "1", flightDate = Format.parseIso("2023-04-20")!!,
+            departureIata = "MUC", arrivalIata = "ATH", delayMinutes = -15,
+            bookingReference = "ABC,123", bookingPlatform = "Airline\t\"direct\"",
+        )
+        val restored = Csv.parseFlights(Csv.serialize(listOf(original))).single()
+        assertEquals(-15, restored.delayMinutes)
+        assertEquals(original.bookingReference, restored.bookingReference)
+        assertEquals(original.bookingPlatform, restored.bookingPlatform)
+        val json = org.json.JSONArray(Csv.toJson(listOf(original))).getJSONObject(0)
+        assertEquals(-15, json.getInt("delayMinutes"))
+        assertEquals(original.bookingReference, json.getString("bookingReference"))
+        assertEquals(original.bookingPlatform, json.getString("bookingPlatform"))
+        assertNull(Csv.parseFlights(Csv.serialize(listOf(original.copy(delayMinutes = null)))).single().delayMinutes)
+        assertEquals(0, Csv.parseFlights(Csv.serialize(listOf(original.copy(delayMinutes = 0)))).single().delayMinutes)
+        val positiveCsv = Csv.serialize(listOf(original.copy(delayMinutes = 15))).replace(",15,", ",+15,")
+        assertEquals(15, Csv.parseFlights(positiveCsv).single().delayMinutes)
+    }
+
+    @Test
+    fun csvRoundTrip_preservesNewFieldsAlongsideTimesAndOldCsvRemainsCompatible() {
+        val original = Flight(
+            id = "1", flightDate = Format.parseIso("2026-01-15")!!,
+            departureIata = "BER", arrivalIata = "JFK", depHour = 9, depMinute = 5,
+            arrHour = 12, arrMinute = 30, delayMinutes = 25,
+            bookingReference = "BOOK123", bookingPlatform = "Site\rName",
+        )
+        val csv = Csv.serialize(listOf(original))
+        val restored = Csv.parseFlights(csv).single()
+        assertEquals(9, restored.depHour)
+        assertEquals(5, restored.depMinute)
+        assertEquals(12, restored.arrHour)
+        assertEquals(30, restored.arrMinute)
+        assertEquals(original.delayMinutes, restored.delayMinutes)
+        assertEquals(original.bookingReference, restored.bookingReference)
+        assertEquals(original.bookingPlatform, restored.bookingPlatform)
+        val old = Csv.parseFlights("Flight Date,Flight Number,Airline,From,To\n2026-01-15,AB1,AB,BER,JFK").single()
+        assertNull(old.delayMinutes)
+        assertEquals("", old.bookingReference)
+        assertEquals("", old.bookingPlatform)
+    }
+
+    @Test
+    fun timeInput_requiresFourValid24HourDigitsOrEmpty() {
+        listOf("", "0000", "0930", "2359").forEach { assertTrue(Format.validTimeInput(it)) }
+        listOf("1", "123", "2400", "1260", "12:30", "12345", "abcd").forEach {
+            assertFalse(Format.validTimeInput(it))
+        }
+        assertEquals("0930", Format.timeInput(9, 30))
+        assertEquals("", Format.timeInput(-1, 0))
+    }
+
+    @Test
+    fun flighteraUrl_usesRouteFlightIcaoAndUtcDate() {
+        val flight = Flight(
+            id = "1", flightDate = Format.parseIso("2023-04-20")!!,
+            airlineName = "Aegean Airlines", departureCity = "Munich", arrivalCity = "Athens",
+            flightNumber = "A3803", departureIata = "MUC", departureIcao = "EDDM",
+        )
+        assertEquals(
+            "https://www.flightera.net/en/flight_details/Aegean-Airlines-Munich-Athens/A3803/EDDM/2023-04-20",
+            Format.flighteraUrl(flight),
+        )
+        assertTrue(Format.flighteraUrl(flight.copy(airlineName = "A & B"))!!.contains("A-%26-B"))
+        assertNull(Format.flighteraUrl(flight.copy(departureIcao = "")))
+        assertNull(Format.flighteraUrl(flight.copy(flightNumber = "")))
+    }
 
     private fun ref(): ReferenceData {
         val airports = mapOf(

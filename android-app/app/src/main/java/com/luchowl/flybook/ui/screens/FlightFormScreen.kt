@@ -42,6 +42,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.luchowl.flybook.data.Enricher
@@ -172,6 +176,15 @@ private fun planeSuggestions(ref: ReferenceData): List<String> =
 
 private val cabinClassOptions = listOf("Economy", "Premium Economy", "Business", "First")
 
+private val timeTransformation = VisualTransformation { text ->
+    val displayed = if (text.length > 2) text.text.substring(0, 2) + ":" + text.text.substring(2) else text.text
+    val mapping = object : OffsetMapping {
+        override fun originalToTransformed(offset: Int): Int = if (offset > 2) offset + 1 else offset
+        override fun transformedToOriginal(offset: Int): Int = if (offset > 2) offset - 1 else offset
+    }
+    TransformedText(AnnotatedString(displayed), mapping)
+}
+
 private fun utcDateMillis(y: Int, m: Int, d: Int): Long =
     Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
         set(y, m, d, 0, 0, 0)
@@ -199,10 +212,13 @@ fun FlightFormScreen(
     var seat by remember { mutableStateOf(editing?.seatNumber ?: "") }
     var cabinClass by remember { mutableStateOf(editing?.cabinClass ?: "") }
     var notes by remember { mutableStateOf(editing?.notes ?: "") }
-    var depHour by remember { mutableStateOf(if ((editing?.depHour ?: -1) >= 0) "${editing!!.depHour}" else "") }
-    var depMin by remember { mutableStateOf(if ((editing?.depMinute ?: -1) >= 0) "${editing!!.depMinute}" else "") }
-    var arrHour by remember { mutableStateOf(if ((editing?.arrHour ?: -1) >= 0) "${editing!!.arrHour}" else "") }
-    var arrMin by remember { mutableStateOf(if ((editing?.arrMinute ?: -1) >= 0) "${editing!!.arrMinute}" else "") }
+    var depTime by remember { mutableStateOf(editing?.let { Format.timeInput(it.depHour, it.depMinute) } ?: "") }
+    var arrTime by remember { mutableStateOf(editing?.let { Format.timeInput(it.arrHour, it.arrMinute) } ?: "") }
+    var delay by remember { mutableStateOf(editing?.delayMinutes?.toString() ?: "") }
+    var bookingReference by remember { mutableStateOf(editing?.bookingReference?.uppercase(Locale.ROOT) ?: "") }
+    var bookingPlatform by remember { mutableStateOf(editing?.bookingPlatform ?: "") }
+    val validDelay = delay.isEmpty() || (delay.matches(Regex("[+-]?[0-9]+")) && delay.toIntOrNull() != null)
+    val validTimes = Format.validTimeInput(depTime) && Format.validTimeInput(arrTime)
 
     val airportOpts = remember(ref) { ref?.let { airportSuggestions(it) } ?: emptyList() }
     val airlineOpts = remember(ref) { ref?.let { airlineSuggestions(it) } ?: emptyList() }
@@ -236,14 +252,17 @@ fun FlightFormScreen(
             arrivalIata = arrCode,
             aircraftType = aircraftCode,
             aircraftName = if (aircraftCode.isEmpty()) aircraft.trim() else "",
-            registration = registration.trim().uppercase(),
-            seatNumber = seat.trim(),
+            registration = registration.trim().uppercase(Locale.ROOT),
+            seatNumber = seat.trim().uppercase(Locale.ROOT),
             cabinClass = cabinClass.trim(),
             notes = notes.trim(),
-            depHour = depHour.toIntOrNull() ?: -1,
-            depMinute = depMin.toIntOrNull() ?: 0,
-            arrHour = arrHour.toIntOrNull() ?: -1,
-            arrMinute = arrMin.toIntOrNull() ?: 0,
+            depHour = if (depTime.isEmpty()) -1 else depTime.substring(0, 2).toInt(),
+            depMinute = if (depTime.isEmpty()) 0 else depTime.substring(2).toInt(),
+            arrHour = if (arrTime.isEmpty()) -1 else arrTime.substring(0, 2).toInt(),
+            arrMinute = if (arrTime.isEmpty()) 0 else arrTime.substring(2).toInt(),
+            delayMinutes = delay.toIntOrNull(),
+            bookingReference = bookingReference.trim().uppercase(Locale.ROOT),
+            bookingPlatform = bookingPlatform.trim(),
         )
         onSave(flight)
     }
@@ -293,14 +312,14 @@ fun FlightFormScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = registration,
-                    onValueChange = { registration = it },
+                    onValueChange = { registration = it.uppercase(Locale.ROOT) },
                     label = { Text("Registration") },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedTextField(
                     value = seat,
-                    onValueChange = { seat = it },
+                    onValueChange = { seat = it.uppercase(Locale.ROOT) },
                     label = { Text("Seat") },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
@@ -311,38 +330,66 @@ fun FlightFormScreen(
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
-                    value = depHour,
-                    onValueChange = { depHour = it },
-                    label = { Text("Dep HH") },
+                    value = depTime,
+                    onValueChange = { value ->
+                        val digits = value.replace(":", "")
+                        if (digits.length <= 4 && digits.all { it in '0'..'9' }) depTime = digits
+                    },
+                    label = { Text("Departure time") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    visualTransformation = timeTransformation,
+                    isError = !Format.validTimeInput(depTime),
+                    supportingText = { Text("HHMM, 24-hour") },
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedTextField(
-                    value = depMin,
-                    onValueChange = { depMin = it },
-                    label = { Text("Dep MM") },
+                    value = arrTime,
+                    onValueChange = { value ->
+                        val digits = value.replace(":", "")
+                        if (digits.length <= 4 && digits.all { it in '0'..'9' }) arrTime = digits
+                    },
+                    label = { Text("Arrival time") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedTextField(
-                    value = arrHour,
-                    onValueChange = { arrHour = it },
-                    label = { Text("Arr HH") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedTextField(
-                    value = arrMin,
-                    onValueChange = { arrMin = it },
-                    label = { Text("Arr MM") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    visualTransformation = timeTransformation,
+                    isError = !Format.validTimeInput(arrTime),
+                    supportingText = { Text("HHMM, 24-hour") },
                     modifier = Modifier.weight(1f),
                 )
             }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = delay,
+                    onValueChange = { delay = it },
+                    label = { Text("Arrival delay (minutes)") },
+                    supportingText = { Text("Use Early for negative minutes") },
+                    isError = !validDelay,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = {
+                    delay = if (delay.startsWith("-")) delay.drop(1) else "-" + delay.removePrefix("+")
+                }) {
+                    Text(if (delay.startsWith("-")) "Late (+)" else "Early (-)")
+                }
+            }
+            OutlinedTextField(
+                value = bookingReference,
+                onValueChange = { bookingReference = it.uppercase(Locale.ROOT) },
+                label = { Text("Booking reference") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = bookingPlatform,
+                onValueChange = { bookingPlatform = it },
+                label = { Text("Booking platform") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             OutlinedTextField(
                 value = notes,
@@ -353,7 +400,7 @@ fun FlightFormScreen(
 
             Button(
                 onClick = { save() },
-                enabled = Csv.extractCode(dep).isNotBlank() && Csv.extractCode(arr).isNotBlank(),
+                enabled = Csv.extractCode(dep).isNotBlank() && Csv.extractCode(arr).isNotBlank() && validTimes && validDelay,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(if (editing == null) "Add Flight" else "Save Changes")

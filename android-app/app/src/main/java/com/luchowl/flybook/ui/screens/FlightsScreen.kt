@@ -1,5 +1,9 @@
 package com.luchowl.flybook.ui.screens
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -37,6 +41,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -46,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +67,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -147,6 +155,16 @@ private fun buildFlightRowModel(f: Flight): FlightRowModel {
 
 @Composable
 private fun FlightRow(model: FlightRowModel, onClick: () -> Unit, onDelete: () -> Unit) {
+    var confirmDelete by remember(model.flight.id) { mutableStateOf(false) }
+    if (confirmDelete) {
+        ConfirmFlightDeletion(
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                onDelete()
+            },
+        )
+    }
     PanelCard(
         onClick = onClick,
         contentPadding = PaddingValues(0.dp),
@@ -177,7 +195,7 @@ private fun FlightRow(model: FlightRowModel, onClick: () -> Unit, onDelete: () -
                         color = MaterialTheme.colorScheme.tertiary,
                     )
                     Spacer(Modifier.weight(1f))
-                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                    IconButton(onClick = { confirmDelete = true }, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     }
                 }
@@ -214,6 +232,17 @@ private fun FlightRow(model: FlightRowModel, onClick: () -> Unit, onDelete: () -
 }
 
 @Composable
+private fun ConfirmFlightDeletion(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete flight?") },
+        text = { Text("This cannot be undone.") },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
 private fun DetailRow(label: String, value: String) {
     if (value.isBlank()) return
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
@@ -234,6 +263,18 @@ internal fun FlightDetailScreen(
     onEdit: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    val flighteraUrl = remember(flight) { Format.flighteraUrl(flight) }
+    var confirmDelete by remember(flight.id) { mutableStateOf(false) }
+    if (confirmDelete && onDelete != null) {
+        ConfirmFlightDeletion(
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                onDelete()
+            },
+        )
+    }
     Scaffold(
         topBar = {
             ScreenTopBar(
@@ -246,7 +287,7 @@ internal fun FlightDetailScreen(
                         IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Edit, contentDescription = "Edit") }
                     }
                     if (onDelete != null) {
-                        IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error) }
+                        IconButton(onClick = { confirmDelete = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error) }
                     }
                 },
             )
@@ -351,8 +392,36 @@ internal fun FlightDetailScreen(
                     DetailRow("Distance", Format.distance(flight.distance))
                     DetailRow("Seat", flight.seatNumber)
                     DetailRow("Class", flight.cabinClass)
+                    flight.delayMinutes?.let {
+                        DetailRow("Arrival delay", Format.arrivalDelay(it))
+                    }
+                    if (flight.bookingReference.isNotBlank()) DetailRow("Booking reference", flight.bookingReference)
+                    if (flight.bookingPlatform.isNotBlank()) DetailRow("Booking platform", flight.bookingPlatform)
                     if (flight.notes.isNotBlank()) {
                         DetailRow("Notes", flight.notes)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            if (flighteraUrl != null) {
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(flighteraUrl)))
+                                } catch (e: ActivityNotFoundException) {
+                                    Toast.makeText(context, "No app available to open Flightera", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        },
+                        enabled = flighteraUrl != null,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Open in Flightera")
+                    }
+                    if (flighteraUrl == null) {
+                        Text(
+                            "Add an airline, flight number, and known airports to open Flightera.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

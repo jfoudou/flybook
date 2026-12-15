@@ -23,7 +23,8 @@
 
 ## Features
 
-- **Log flights** — capture date, flight number, airline, departure/arrival airports, aircraft, registration, seat, cabin class, times, distance, and notes.
+- **Log flights** — capture date, flight number, airline, departure/arrival airports, aircraft, registration, seat, cabin class, times, arrival delay, booking reference and platform, distance, and notes.
+- **Flightera** — open a flight on Flightera from its details when the airline, flight number, airport cities and departure ICAO code are available.
 - **Smart auto-enrichment** — enter just the airport IATA/ICAO codes and airline, and Flybook fills in the rest from bundled reference data: airport names, cities, countries, airline names, aircraft names, and even computes great-circle distance and estimated duration.
 - **Dashboard** — at-a-glance stats (flights, distance, time in air, airlines, countries, airports) plus a monthly activity chart and a collection of unlockable achievements.
 - **Your Flight Story** — a "wrapped"-style review of your flying history.
@@ -52,8 +53,15 @@
 
 1. Tap **+** on the *My Flights* screen to add a flight, or import a CSV.
 2. Enter at least a date and departure/arrival airport codes (IATA or ICAO).
-3. Any other fields are optional — airline, aircraft, and distance are enriched automatically.
+3. Any other fields are optional — airline, aircraft, and distance are enriched automatically. Enter times as four 24-hour digits (for example, `0930`), and use a negative arrival delay for an early arrival.
 4. Watch your dashboard, map, and achievements grow as you log.
+
+Airport reference data includes IATA and ICAO codes, airport name, city, country, latitude,
+longitude, and time zone. Coordinates place airports on the map and calculate great-circle
+distance. The time zone (including daylight-saving changes) converts local departure and arrival
+times for duration calculations. The bundled altitude and other source metadata are not used in
+those calculations. CSV export and import preserve arrival delay, booking reference, booking
+platform, and departure/arrival times.
 
 Want to try it with demo data? Tap **Load sample flights** in **Settings**, or import [sample-flights.csv](sample-flights.csv) from a file.
 
@@ -90,9 +98,9 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 
 Flybook is built around your privacy:
 
-- **100% local** — your logbook lives in a local database (Room) on your device. Nothing is ever uploaded.
+- **100% local** — your logbook lives in a local database (Room) on your device. Opening a flight on Flightera sends its route, flight number, departure airport code and date to that site.
 - **No account, no cloud, no tracking** — there is no sign-in, no analytics, and no third-party SDKs collecting your data.
-- **Works offline** — the app is fully functional without an internet connection. The default 3D globe needs no network at all; the only network access is the optional 2D map fetching tiles from public OpenStreetMap-based tile servers (and only when you switch to it).
+- **Works offline** — the logbook works without an internet connection. The optional 2D map fetches tiles from public map tile servers; opening Flightera requires a browser and internet connection.
 - **You own your data** — export your logbook anytime as CSV or JSON, and delete it all from the app whenever you like.
 
 ## Project Structure

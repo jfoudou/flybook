@@ -33,4 +33,7 @@ data class Flight(
     val arrMinute: Int = -1,
     val durationMinutes: Int = 0,
     val distance: Double = 0.0,
+    val delayMinutes: Int? = null,
+    val bookingReference: String = "",
+    val bookingPlatform: String = "",
 )
