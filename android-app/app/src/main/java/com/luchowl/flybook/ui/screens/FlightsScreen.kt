@@ -103,7 +103,7 @@ private fun sortedAndFiltered(flights: List<Flight>, sortKey: String, selectedYe
     }
 }
 
-private fun matchesQuery(f: Flight, query: String): Boolean {
+internal fun matchesQuery(f: Flight, query: String): Boolean {
     val q = query.trim()
     if (q.isEmpty()) return true
     fun m(vararg fields: String) = fields.any { it.contains(q, ignoreCase = true) }
@@ -115,6 +115,9 @@ private fun matchesQuery(f: Flight, query: String): Boolean {
         f.aircraftName, f.aircraftType,
         f.flightNumber,
         f.seatNumber,
+        f.bookingReference,
+        f.bookingPlatform,
+        f.notes,
     )
 }
 
@@ -568,7 +571,7 @@ fun FlightsScreen(vm: FlybookViewModel = viewModel()) {
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("Search reg, airline, airport…") },
+                        placeholder = { Text("Search your flight…") },
                         singleLine = true,
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
